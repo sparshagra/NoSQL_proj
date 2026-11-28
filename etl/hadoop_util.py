@@ -6,6 +6,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path, PurePosixPath
 
+from .config import abs_path
 from .errors import PipelineError
 
 
@@ -78,6 +79,8 @@ def put_inputs(
     hadoop = cfg["hadoop"]
     destination = hdfs_dir or hadoop["hdfs_input_dir"]
     name_format = hadoop.get("input_name_format", "{rank:02d}_{name}")
+    plain = abs_path(cfg["dataset"]["plain_dir"]).resolve()
+    mount = PurePosixPath(hadoop.get("host_data_mount", "/data/plain"))
 
     run_in_container(
         cfg,
@@ -96,16 +99,19 @@ def put_inputs(
             rank=rank,
             name=source.name,
         )
-        container_source = (
-            PurePosixPath(hadoop["host_data_mount"]) / source.name
-        )
-
-        # Files outside the mounted data directory need a temporary
-        # Docker copy before they can be uploaded to HDFS.
-        if not str(source).startswith(
-            str(Path(hadoop.get("host_data_mount", "/data/plain")).resolve())
-        ):
+        # A file inside dataset.plain_dir is already visible in the container
+        # (the directory is bind-mounted read-only at hadoop.host_data_mount),
+        # so it is uploaded from there. Only files outside it (for example the
+        # test fixtures) need a temporary `docker cp`. This is the same rule
+        # the MapReduce pipeline uses.
+        try:
+            container_source = mount / source.relative_to(plain).as_posix()
+            needs_copy = False
+        except ValueError:
             container_source = PurePosixPath("/tmp") / hdfs_name
+            needs_copy = True
+
+        if needs_copy:
             docker_cmd = hadoop.get("docker_cmd", "docker")
 
             try:
