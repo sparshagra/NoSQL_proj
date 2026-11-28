@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from etl import batching as b
 
@@ -69,3 +70,20 @@ class LineIteration(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliBatchSizeErrors(unittest.TestCase):
+    """--batch-size 0 and negative values give a clean error (exit code 2), not a default or a traceback."""
+
+    def test_zero_and_negative_are_rejected(self):
+        import contextlib
+        import io
+        from etl.cli import main
+        sample = str(Path(__file__).parent / "sample_1000.log")
+        for bad in ("0", "-5"):
+            with self.subTest(batch_size=bad):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    code = main(["files", "--batch-size", bad, "--files", sample])
+                self.assertEqual(code, 2)
+                self.assertIn("batch_size must be an integer >= 1", err.getvalue())

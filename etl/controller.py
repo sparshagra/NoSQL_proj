@@ -86,7 +86,11 @@ def execute_run(
 ) -> RunSummary:
     cfg = cfg or load_config()
     module = load_pipeline(cfg, pipeline)
-    batch_size = batching.validate_batch_size(batch_size or cfg["batching"]["default_batch_size"])
+    batch_size = cfg["batching"]["default_batch_size"] if batch_size is None else batch_size
+    try:
+        batch_size = batching.validate_batch_size(batch_size)
+    except ValueError as exc:                       # 0 and negative values are rejected, never replaced
+        raise ETLError(str(exc)) from exc
     input_files = resolve_input_files(cfg, files)
     rdb = None if dry_run else resolve_rdbms(dummy_db)
     run_id = new_run_id(pipeline)
