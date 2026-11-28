@@ -65,11 +65,16 @@ def _read_hdfs_rows(cfg: dict, directory: str) -> list[list[str]]:
     command = [
         "bash",
         "-lc",
-        "hdfs dfs -cat " + shlex.quote(directory.rstrip("/") + "/*") + " 2>/dev/null || true",
+        "hdfs dfs -cat " + shlex.quote(directory.rstrip("/") + "/*"),
     ]
-    result = run_in_container(cfg, command, timeout=1800)
+    result = run_in_container(cfg, command, timeout=1800, check=False)
+    # An output directory with no part files (a query with zero rows) is fine; any other failure is not.
+    if result.returncode != 0 and "No such file" not in (result.stderr or ""):
+        raise PipelineError(
+            f"Could not read Hive output {directory} (exit={result.returncode}):\n{result.stderr}"
+        )
     rows: list[list[str]] = []
-    for line in result.stdout.splitlines():
+    for line in result.stdout.split("\n"):   # a record ends only at \n (not at \r, \x0b, \x85, ...)
         if line != "":
             rows.append(line.split(SEPARATOR))
     return rows
@@ -137,6 +142,18 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
     malformed_count = int(meta_rows[0][1]) if meta_rows[0][1] not in ("", "NULL", "\\N") else 0
     if total_records < 1:
         raise PipelineError("Hive pipeline input contains no physical records")
+
+    # The line-numbering check Hive computes: the first malformed line number (NULL when there is none).
+    first_bad = meta_rows[0][2] if len(meta_rows[0]) > 2 else ""
+    has_first = first_bad not in ("", "NULL", "\\N")
+    if (malformed_count > 0) != has_first:
+        raise PipelineError(
+            f"Hive reports {malformed_count} malformed lines but first malformed line {first_bad!r}"
+        )
+    if has_first and not 1 <= int(first_bad) <= total_records:
+        raise PipelineError(
+            f"Hive's first malformed line {first_bad} is outside 1..{total_records}; check the line numbering"
+        )
 
     batch_count = expected_batch_count(total_records, batch_size)
     executed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
