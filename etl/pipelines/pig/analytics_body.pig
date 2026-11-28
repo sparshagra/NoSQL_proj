@@ -1,34 +1,42 @@
--- Parse the outer Common Log Format record.
-outer_parsed = FOREACH all_lines GENERATE
+-- Tag every physical line with its batch id: (global line number - 1) div batch size + 1.
+tagged = FOREACH all_lines GENERATE
     line_number,
     line,
+    (long)(((line_number - 1L) / __BATCH_SIZE__L) + 1L) AS batch_id;
+
+-- Parse the outer Common Log Format record.
+outer_parsed = FOREACH tagged GENERATE
+    line_number,
+    batch_id,
+    line,
     REGEX_EXTRACT(line,
-      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$', 1) AS host,
+      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z', 1) AS host,
     REGEX_EXTRACT(line,
-      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$', 4) AS timestamp,
+      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z', 4) AS timestamp,
     REGEX_EXTRACT(line,
-      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$', 5) AS request,
+      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z', 5) AS request,
     REGEX_EXTRACT(line,
-      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$', 6) AS status_text,
+      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z', 6) AS status_text,
     REGEX_EXTRACT(line,
-      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$', 7) AS bytes_text;
+      '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z', 7) AS bytes_text;
 
 -- Split requests using the reference parser's two-stage rule.
 request_parts = FOREACH outer_parsed GENERATE
     *,
     REGEX_EXTRACT(request,
-      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 1) AS proto_method,
+      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 1) AS proto_method,
     REGEX_EXTRACT(request,
-      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 2) AS proto_path,
+      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 2) AS proto_path,
     REGEX_EXTRACT(request,
-      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 3) AS protocol,
+      '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 3) AS protocol,
     REGEX_EXTRACT(request,
-      '(?s)^ *([^ ]+)(?: +(.*?))? *$', 1) AS fallback_method,
+      '(?s)^ *([^ ]+)(?: +(.*?))? *\\z', 1) AS fallback_method,
     REGEX_EXTRACT(request,
-      '(?s)^ *([^ ]+)(?: +(.*?))? *$', 2) AS fallback_path;
+      '(?s)^ *([^ ]+)(?: +(.*?))? *\\z', 2) AS fallback_path;
 
 parsed = FOREACH request_parts GENERATE
     line_number,
+    batch_id,
     host,
     timestamp,
     status_text,
@@ -43,7 +51,10 @@ valid_base = FILTER parsed BY
 
 with_month = FOREACH valid_base GENERATE
     line_number,
+    batch_id,
     host,
+    method,
+    protocol,
     resource_path,
     (int)status_text AS status_code,
     (bytes_text == '-' ? 0L : (long)bytes_text) AS total_bytes,
@@ -53,7 +64,11 @@ with_month = FOREACH valid_base GENERATE
 
 dated = FOREACH with_month GENERATE
     line_number,
+    batch_id,
     host,
+    timestamp,
+    method,
+    protocol,
     resource_path,
     status_code,
     total_bytes,
@@ -104,6 +119,16 @@ q3 = FOREACH q3_group {
         COUNT(error_hosts) AS distinct_error_hosts;
 };
 
+-- In-engine counts: every physical line, the highest batch id, and the valid records.
+tagged_group = GROUP tagged ALL;
+meta_lines = FOREACH tagged_group GENERATE
+    COUNT_STAR(tagged) AS total_lines,
+    MAX(tagged.batch_id) AS batch_count;
+valid_group = GROUP valid_base ALL;
+meta_valid = FOREACH valid_group GENERATE COUNT_STAR(valid_base) AS valid_records;
+
 STORE q1 INTO '$OUT_Q1' USING PigStorage('\u0001');
 STORE q2 INTO '$OUT_Q2' USING PigStorage('\u0001');
 STORE q3 INTO '$OUT_Q3' USING PigStorage('\u0001');
+STORE meta_lines INTO '$OUT_META_LINES' USING PigStorage('\u0001');
+STORE meta_valid INTO '$OUT_META_VALID' USING PigStorage('\u0001');

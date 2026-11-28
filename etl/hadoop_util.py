@@ -29,6 +29,8 @@ def run_in_container(
             cmd,
             capture_output=True,
             text=True,
+            encoding="utf-8",          # not the Windows code page; invalid bytes become U+FFFD
+            errors="replace",
             timeout=timeout,
             check=False,
         )
