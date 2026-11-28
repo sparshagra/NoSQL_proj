@@ -43,6 +43,9 @@ XML
 export HIVE_CONF_DIR="$CONF_DIR"
 cd "$DERBY_DIR"
 
+# Start-up cost (metastore schema + HiveServer2), reported to the driver as HIVE_STARTUP_MS=<ms>.
+STARTUP_T0_NS="$(date +%s%N)"
+
 /opt/hive/bin/schematool -dbType derby -initSchema >/tmp/schematool.log 2>&1
 
 /opt/hive/bin/hive --skiphadoopversion --skiphbasecp --service hiveserver2 >/tmp/hs2.log 2>&1 &
@@ -94,6 +97,8 @@ done
 if [ "$HS2_READY" -ne 1 ]; then
   hs2_diagnostics "Timed out waiting for HiveServer2 on 127.0.0.1:10000."
 fi
+
+echo "HIVE_STARTUP_MS=$(( ($(date +%s%N) - STARTUP_T0_NS) / 1000000 ))"
 
 COMBINED="/tmp/combined_${RUN_ID}.hql"
 cat /hive_sql/01_create_tables.hql /hive_sql/02_parse_and_tag.hql /hive_sql/03_analytics.hql > "$COMBINED"

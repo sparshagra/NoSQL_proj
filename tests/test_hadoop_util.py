@@ -48,3 +48,12 @@ class PutInputsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HiveStartupMarkerTest(unittest.TestCase):
+    def test_marker_is_parsed_and_absent_marker_gives_none(self):
+        from etl.pipelines.hive_pipeline import parse_startup_sec
+        self.assertEqual(parse_startup_sec("noise\nHIVE_STARTUP_MS=84512\n1995-07-01\t200\n"), 84.512)
+        self.assertIsNone(parse_startup_sec("1995-07-01\t200\n"))
+        self.assertIsNone(parse_startup_sec("HIVE_STARTUP_MS=abc"))
+        self.assertIsNone(parse_startup_sec(None))

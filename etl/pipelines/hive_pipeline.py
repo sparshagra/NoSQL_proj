@@ -23,7 +23,18 @@ SEPARATOR = "\x01"
 HIVE_IMAGE = "apache/hive:4.0.0"
 
 
-def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> None:
+def parse_startup_sec(stdout: str) -> float | None:
+    """Seconds the Hive container spent on metastore schema + HiveServer2 start-up, from the runner's marker line."""
+    for line in (stdout or "").splitlines():
+        if line.startswith("HIVE_STARTUP_MS="):
+            try:
+                return round(int(line.split("=", 1)[1]) / 1000.0, 3)
+            except ValueError:
+                return None
+    return None
+
+
+def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> float | None:
     hadoop = cfg["hadoop"]
     docker_cmd = hadoop.get("docker_cmd", "docker")
     container = hadoop["container_name"]
@@ -47,6 +58,7 @@ def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> None:
             f"Hive SQL failed (exit={res.returncode}):\n"
             f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
         )
+    return parse_startup_sec(res.stdout)
 
 
 def _read_hdfs_rows(cfg: dict, directory: str) -> list[list[str]]:
@@ -114,7 +126,7 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
     ]
 
     t_query_start = time.perf_counter()
-    _run_hive_all(cfg, run_id, hive_vars)
+    startup_sec = _run_hive_all(cfg, run_id, hive_vars)
     query_sec = round(time.perf_counter() - t_query_start, 3)
 
     meta_rows = _read_hdfs_rows(cfg, out_meta_dir)
@@ -183,6 +195,7 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
         "stage_timings": {
             "stage_sec": stage_sec,
             "query_sec": query_sec,
+            **({"hive_startup_sec": startup_sec} if startup_sec is not None else {}),
             "total_seconds": round(time.perf_counter() - started, 3),
         },
     }
