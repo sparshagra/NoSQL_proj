@@ -55,6 +55,12 @@ def _build_script(
 ) -> str:
     lines = [
         "SET pig.splitCombination false;",
+        # The default 512 MB containers are too small for the combined map stage
+        # (tagging + regex parse + counts); YARN allows up to 1024 MB here.
+        "SET mapreduce.map.memory.mb 1024;",
+        "SET mapreduce.map.java.opts '-Xmx768m';",
+        "SET mapreduce.reduce.memory.mb 1024;",
+        "SET mapreduce.reduce.java.opts '-Xmx768m';",
         f"REGISTER '{_pig_quote(loader_jar)}';",
         "",
     ]
