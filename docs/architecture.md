@@ -23,7 +23,7 @@ flowchart TD
     CP4 --> Q
     Q --> OUT["run() returns<br/>rows + malformed_count + total_records + batch_count"]
     OUT --> CHK["contract.check_output (A)"]
-    CHK --> LOAD["load_results(rows) (B)<br/>PostgreSQL / MySQL: query_results"]
+    CHK --> LOAD["load_results(rows) (B)<br/>PostgreSQL: query_results"]
     LOAD -->|"commit done: stop timer"| META["load_run_metadata(meta) (B)<br/>run_metadata"]
     META --> REP["report(run_id) (B)<br/>results + runtime + batch stats"]
 ```
@@ -47,7 +47,7 @@ Pipeline owners: MapReduce = C, Pig = D, MongoDB = A, Hive = B. D also owns the 
 1. **Pipeline = one function.** `run(input_files, batch_size, run_id) -> dict`. The controller never knows engine internals, so switching backend is a config/CLI change only.
 2. **Batching.** `batch_id = (line_number - 1) // batch_size + 1`, line numbers global across Jul95 then Aug95, malformed lines keep their number. Batches are an ingest/staging concept: every staged record carries its `batch_id`. Each engine obtains line numbers differently (MapReduce: two-pass count + stage jobs; Pig: a custom loader `LFLineLoader` that numbers lines inside each unsplit file, plus the line count of earlier files; Mongo: `etl.batching` numbering at ingest, parsing in an aggregation, see [mongo.md](mongo.md); Hive: `ROW_NUMBER` over file rank and `BLOCK__OFFSET__INSIDE__FILE`), and all must agree.
 3. **Queries are global over staged data.** Distinct counts (Q2 `distinct_host_count`, Q3 `distinct_error_hosts`) cannot be merged from per-batch results, so aggregating per batch and merging would be wrong. Result rows carry `batch_id = batch_count` (decision D1, to be confirmed with the instructor).
-4. **Fair comparison.** Same input bytes (manifest sha256), same batch size, same parsing contract, same output columns, same split size on Hadoop. `python -m etl compare` proves two runs are equivalent row by row.
+4. **Fair comparison.** Same input bytes (manifest sha256), same batch size, same parsing contract, same output columns, the same Hadoop container for the three Hadoop engines (the engines do not share a split size or parallelism; the report discloses this). `python -m etl compare` proves two runs are equivalent row by row.
 5. **Runtime** = just before the pipeline reads input until `query_results` is committed. Includes copying the input into the engine (HDFS put / Mongo ingest). Excludes download, install, container start-up, decompression, run-metadata write and report rendering.
 6. **No silent drops.** Malformed lines are counted in `malformed_count` and `total_records`.
 7. **One line-terminator rule.** A line ends at `\n` only. Pig's loader sets `textinputformat.record.delimiter` to `\n`; MapReduce (`set_record_delimiter: false`) and Hive use Hadoop's default reader, which is safe because the files are proven free of lone `\r` (`scripts/check_line_endings.py`, contract.md section 2).
@@ -86,7 +86,7 @@ Raw .gz logs (Jul95, Aug95)
    v
 [5] Result rows: pipeline, run_id, batch_id, executed_at   -> contract check (A)
    v
-[6] Loader (B) -> PostgreSQL/MySQL: query_results, then run_metadata   (timer stops after query_results)
+[6] Loader (B) -> PostgreSQL: query_results, then run_metadata   (timer stops after query_results)
    v
 [7] Report (B): results + pipeline, query name, runtime, batch ID, batch size, avg batch size
 ```

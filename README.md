@@ -10,15 +10,15 @@ DAS 839 NoSQL Systems, end-semester project. One tool, four execution choices (M
 
 | Member | Phase 1 | Phase 2 | Read |
 |---|---|---|---|
-| A | architecture, controller/CLI, batching, run ids, timer, config, PR review | MongoDB pipeline (also the Phase 1 safety net) | [docs/member_A_plan.md](docs/member_A_plan.md), [docs/handoff_mongo_phase2.md](docs/handoff_mongo_phase2.md), [docs/mongo.md](docs/mongo.md) (implemented) |
-| B | equivalence contract, parsing spec, RDBMS schema, loader, report | Hive pipeline | [docs/handoff_to_B.md](docs/handoff_to_B.md), [docs/handoff_hive_phase2.md](docs/handoff_hive_phase2.md) |
-| C | MapReduce pipeline | support / report | [docs/handoff_to_C.md](docs/handoff_to_C.md) |
-| D | Hadoop environment + Pig pipeline | support / report | [docs/handoff_to_D.md](docs/handoff_to_D.md) |
+| A | architecture, controller/CLI, batching, run ids, timer, config, PR review | MongoDB pipeline (also the Phase 1 safety net) | [docs/archive/member_A_plan.md](docs/archive/member_A_plan.md), [docs/archive/handoff_mongo_phase2.md](docs/archive/handoff_mongo_phase2.md), [docs/mongo.md](docs/mongo.md) (implemented) |
+| B | equivalence contract, parsing spec, RDBMS schema, loader, report | Hive pipeline | [docs/archive/handoff_to_B.md](docs/archive/handoff_to_B.md), [docs/archive/handoff_hive_phase2.md](docs/archive/handoff_hive_phase2.md) |
+| C | MapReduce pipeline | support / report | [docs/archive/handoff_to_C.md](docs/archive/handoff_to_C.md) |
+| D | Hadoop environment + Pig pipeline | support / report | [docs/archive/handoff_to_D.md](docs/archive/handoff_to_D.md) |
 
 Shared documents: [interfaces.md](interfaces.md) (the contract between us, read it fully), [config.yaml](config.yaml), [docs/architecture.md](docs/architecture.md).
 
 **Phase 2 submission material:**
-- The compact PDF report is `NoSQL_final_report.pdf` (C), with the batch-size sweep.
+- The compact PDF report is [NoSQL_final_report.pdf](NoSQL_final_report.pdf).
 - [docs/pipeline_flowcharts.html](docs/pipeline_flowcharts.html) has the overall flow and one flowchart per engine, checked against the code. PNG exports for the report and slides are in [docs/flowcharts/](docs/flowcharts/).
 - [docs/phase2_video_script.md](docs/phase2_video_script.md) is the video running order, the live-demo steps and a checklist.
 - `scripts/bench_summary.py` summarises the full-data benchmark runs and checks each one against the reference parser.
@@ -30,7 +30,7 @@ pip install -r requirements.txt
 python -m unittest discover -s tests -t .                       # all green
 python scripts/make_synthetic_log.py                            # small fake log -> data/synthetic/
 python -m etl list-pipelines
-python -m etl run --pipeline stub --batch-size 1200 --files data/synthetic/synthetic_5000.log --report
+python -m etl run --pipeline stub --batch-size 1200 --files data/synthetic/synthetic_5000.log --dry-run   # no database needed
 ```
 
 The `stub` pipeline returns fake numbers in the correct shape. Your job is to replace "fake numbers" with a real engine.
@@ -73,7 +73,7 @@ etl/rdbms/      loader.py + report.py (B)   dummy.py (A, stand-in until B merges
 schema/         schema.sql (B)
 scripts/        prepare_data.py, check_line_endings.py, make_synthetic_log.py
 tests/          unit tests (A), sample_1000.log + expected.json (B)
-docs/           architecture, contract (B), handoffs
+docs/           architecture, contract (B), flowcharts, archive/ (planning notes)
 ```
 
 ## Git rules
@@ -83,12 +83,23 @@ docs/           architecture, contract (B), handoffs
 - Never commit data files, passwords or `.env`.
 - Commit early. A rough but honest version on the critical path beats a perfect one on Thursday.
 
-## Timeline (today is Tue 17 Nov; Phase 1 material due Thursday night, 19 Nov 2026)
+## Setup for the real engines
 
-| Day | A | B | C (MapReduce) | D (Hadoop + Pig) |
-|---|---|---|---|---|
-| Tue 17 | send handoffs, call, remote + `main` protection, real-data manifest, chase Hadoop status, start Mongo (safety net) | `contract.md` + `schema.sql` tonight, sample + reference parser | wait for Hadoop (D), job 1 count on synthetic file | **Hadoop container green by midday**, `hadoop_util.py` + `hadoop:` config by evening |
-| Wed 18 | 10:00 safety-net decision, review/merge C and D PRs, wire real loader | loader (2 functions), report module | numbering + parse + stage verified (many-splits test), Q1-Q3 + top-20, PR | numbering (`RANK`) verified, parse, Q1-Q3, PR |
-| Thu 19 | full runs, `compare`, demo rehearsal, Phase 1 material | explain the equivalence plan in the demo | full run, support | full run, support |
+```bash
+pip install -r requirements.txt
+docker build -t nosql-hadoop docker/hadoop
+docker run -d --name nosql-hadoop -v "$PWD/data/plain:/data/plain:ro" nosql-hadoop     # HDFS, YARN, Pig
+docker run -d --name nosql-mongo -p 27017:27017 mongo:7.0
+docker run -d --name nosql-pg -p 5432:5432 -e POSTGRES_USER=etl -e POSTGRES_PASSWORD=<choose one> -e POSTGRES_DB=nosql_logs postgres:16
+export PG_USER=etl PG_PASSWORD=<the same password>          # PowerShell: $env:PG_USER = "etl"
+python scripts/prepare_data.py --download                    # official files, decompressed into data/plain
+python -m etl.rdbms.loader --init-schema                     # create the PostgreSQL tables
+python -m etl run --pipeline mongo --batch-size 100000 --report
+python -m etl run --pipeline mapreduce --batch-size 100000 --dump-rows out/mr.json
+python -m etl compare out/mr.json out/other.json             # EQUIVALENT when two runs agree row by row
+python benchmark.py --batch-sizes 100000 1000000 --repeats 3 --out benchmark_results_v2.csv
+```
 
-Phase 2 (after Thu): A builds MongoDB, B builds Hive, runtime experiments over several batch sizes, report and video.
+The Hive pipeline starts and removes its own Hive container (`apache/hive:4.0.0`) on every run. More detail:
+[docs/mongo.md](docs/mongo.md), [docs/rdbms.md](docs/rdbms.md), [docs/ui.md](docs/ui.md). Planning notes from the
+project (handoffs and member plans) are kept in [docs/archive/](docs/archive/).

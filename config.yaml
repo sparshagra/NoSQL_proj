@@ -25,9 +25,6 @@ batching:
   default_batch_size: 100000   # records per batch (same value for every pipeline in an experiment)
   line_numbering: global_1_based
   batch_id_rule: "(line_number - 1) // batch_size + 1"
-  count_malformed_lines: true  # malformed lines keep their line number and count in total_records
-  count_blank_lines: true      # B to confirm
-  line_terminator: "\\n"       # a line ends at \n ONLY. A lone \r is data, never a terminator (see interfaces.md section 2)
 
 # ---------------------------------------------------------------- run / timing (A)
 run:
@@ -97,7 +94,7 @@ hadoop:
   host_data_mount: /data/plain          # where data/plain is bind-mounted INSIDE the container (read-only)
   hdfs_input_dir: /user/nosql/input     # run() copies the inputs here; counted in the runtime
   hdfs_work_dir: /user/nosql/work       # per-run outputs under <work_dir>/<run_id>/ (deleted at start of run)
-  split_size_bytes: 67108864            # 64 MB. Same value in EVERY job so splits are identical (MapReduce two-pass numbering)
+  split_size_bytes: 67108864            # 64 MB, used by the MapReduce jobs so the count and stage jobs see identical splits (Pig reads one split per file; Hive runs in Tez local mode)
   input_name_format: "{rank:02d}_{name}"  # HDFS file names carry the file rank so name order == input_files order
 
 # ---------------------------------------------------------------- MapReduce (C)
@@ -115,7 +112,6 @@ pig:
   exec_type: mapreduce                  # mapreduce = real cluster mode. local = FALLBACK ONLY, must be stated in the report
   pig_bin: pig
   scripts_dir: etl/pipelines/pig        # .pig scripts
-  split_combination: false              # SET pig.splitCombination false (one split per file for the numbering loader)
 
 # ---------------------------------------------------------------- MongoDB (A, Phase 2)
 mongo:
@@ -131,7 +127,6 @@ mongo:
 
 # ---------------------------------------------------------------- Hive (B, Phase 2)
 hive:
-  jdbc_url: jdbc:hive2://localhost:10000
   database: nosql_logs
   hdfs_stage_dir: /user/nosql/hive_stage
   table_prefix: stg_
