@@ -51,9 +51,16 @@ def _build_script(
     offsets: list[int],
     output_root: str,
     loader_jar: str,
+    batch_size: int,
 ) -> str:
     lines = [
         "SET pig.splitCombination false;",
+        # The default 512 MB containers are too small for the combined map stage
+        # (tagging + regex parse + counts); YARN allows up to 1024 MB here.
+        "SET mapreduce.map.memory.mb 1024;",
+        "SET mapreduce.map.java.opts '-Xmx768m';",
+        "SET mapreduce.reduce.memory.mb 1024;",
+        "SET mapreduce.reduce.java.opts '-Xmx768m';",
         f"REGISTER '{_pig_quote(loader_jar)}';",
         "",
     ]
@@ -86,6 +93,9 @@ def _build_script(
     body = body.replace("'$OUT_Q1'", "'" + _pig_quote(output_root + "/q1") + "'")
     body = body.replace("'$OUT_Q2'", "'" + _pig_quote(output_root + "/q2") + "'")
     body = body.replace("'$OUT_Q3'", "'" + _pig_quote(output_root + "/q3") + "'")
+    body = body.replace("'$OUT_META_LINES'", "'" + _pig_quote(output_root + "/meta_lines") + "'")
+    body = body.replace("'$OUT_META_VALID'", "'" + _pig_quote(output_root + "/meta_valid") + "'")
+    body = body.replace("__BATCH_SIZE__", str(int(batch_size)))
     lines.append(body)
     return "\n".join(lines)
 
@@ -97,7 +107,7 @@ def _read_output(cfg: dict, directory: str) -> list[list[str]]:
     ]
     result = run_in_container(cfg, command, timeout=1800)
     rows = []
-    for line in result.stdout.splitlines():
+    for line in result.stdout.split("\n"):   # a record ends only at \n (not at \r, \x0b, \x85, ...)
         if line:
             rows.append(line.split(SEPARATOR))
     return rows
@@ -160,6 +170,7 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
         offsets,
         output_root,
         loader_container_path,
+        batch_size,
     )
 
     host_script = PIG_DIR / f".{run_id}-analytics.pig"
@@ -181,6 +192,8 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
     q1_data = _read_output(cfg, output_root + "/q1")
     q2_data = _read_output(cfg, output_root + "/q2")
     q3_data = _read_output(cfg, output_root + "/q3")
+    meta_lines = _read_output(cfg, output_root + "/meta_lines")
+    meta_valid = _read_output(cfg, output_root + "/meta_valid")
 
     executed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = []
@@ -229,16 +242,25 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
             "distinct_error_hosts": _integer(fields[5]),
         })
 
-    valid_records = sum(
-        row["request_count"] for row in rows if row["query_id"] == "Q1"
-    )
-    malformed_count = total_records - valid_records
+    # Counted inside Pig: every physical line, the highest batch id, and the valid records.
+    if len(meta_lines) != 1 or len(meta_lines[0]) != 2:
+        raise PipelineError(f"Unexpected Pig line-count output: {meta_lines!r}")
+    pig_total, pig_batches = int(meta_lines[0][0]), int(meta_lines[0][1])
+    pig_valid = int(meta_valid[0][0]) if meta_valid and meta_valid[0] else 0   # no valid line -> no row
+
+    if pig_total != total_records:
+        raise PipelineError(
+            f"Pig saw {pig_total} lines but the driver counted {total_records}; "
+            "check the line numbering"
+        )
+    if pig_batches != batch_count:
+        raise PipelineError(
+            f"Pig's highest batch id is {pig_batches}, expected {batch_count} batches"
+        )
+    malformed_count = pig_total - pig_valid
 
     if malformed_count < 0:
-        raise PipelineError(
-            "Pig Q1 count exceeds physical input line count; "
-            "check parsing and line numbering"
-        )
+        raise PipelineError("Pig valid-record count exceeds the physical line count")
 
     return {
         "malformed_count": malformed_count,

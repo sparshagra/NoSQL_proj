@@ -70,9 +70,18 @@ def _cmd_list(cfg, args) -> int:
     return 0
 
 
+def _checked_batch_size(cfg, value) -> int:
+    """--batch-size or the configured default; 0, negative and non-integer values are errors."""
+    size = cfg["batching"]["default_batch_size"] if value is None else value
+    try:
+        return batching.validate_batch_size(size)
+    except ValueError as exc:
+        raise ETLError(str(exc)) from exc
+
+
 def _cmd_files(cfg, args) -> int:
     files = resolve_input_files(cfg, args.files)
-    size = batching.validate_batch_size(args.batch_size or cfg["batching"]["default_batch_size"])
+    size = _checked_batch_size(cfg, args.batch_size)
     total = 0
     for path in files:
         n = batching.count_lines([path])
@@ -87,7 +96,7 @@ def _cmd_files(cfg, args) -> int:
 
 def _cmd_run(cfg, args) -> int:
     s = execute_run(
-        args.pipeline, args.batch_size, args.files, cfg,
+        args.pipeline, _checked_batch_size(cfg, args.batch_size), args.files, cfg,
         dry_run=args.dry_run, dummy_db=args.dummy_db, dump_rows=args.dump_rows,
     )
     m = s.metadata

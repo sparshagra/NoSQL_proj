@@ -252,8 +252,8 @@ class PipelineAgainstExpected(unittest.TestCase):
                     f = by_no[r["line_number"]]
                     u = logparse.unesc
                     self.assertEqual(
-                        (f[3], f[4], int(f[5]), u(f[6]), u(f[7]), u(f[8]), int(f[9]), int(f[10])),
-                        (r["host"], r["log_date"], r["log_hour"], r["http_method"], r["resource_path"],
+                        (f[3], f[4], f[5], int(f[6]), u(f[7]), u(f[8]), u(f[9]), int(f[10]), int(f[11])),
+                        (r["host"], r["timestamp"], r["log_date"], r["log_hour"], r["http_method"], r["resource_path"],
                          r["protocol_version"], r["status_code"], r["bytes_transferred"]))
 
     def _run_keep(self, split_size):

@@ -23,7 +23,18 @@ SEPARATOR = "\x01"
 HIVE_IMAGE = "apache/hive:4.0.0"
 
 
-def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> None:
+def parse_startup_sec(stdout: str) -> float | None:
+    """Seconds the Hive container spent on metastore schema + HiveServer2 start-up, from the runner's marker line."""
+    for line in (stdout or "").splitlines():
+        if line.startswith("HIVE_STARTUP_MS="):
+            try:
+                return round(int(line.split("=", 1)[1]) / 1000.0, 3)
+            except ValueError:
+                return None
+    return None
+
+
+def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> float | None:
     hadoop = cfg["hadoop"]
     docker_cmd = hadoop.get("docker_cmd", "docker")
     container = hadoop["container_name"]
@@ -47,17 +58,23 @@ def _run_hive_all(cfg: dict, run_id: str, hive_vars: list[str]) -> None:
             f"Hive SQL failed (exit={res.returncode}):\n"
             f"stdout:\n{res.stdout}\nstderr:\n{res.stderr}"
         )
+    return parse_startup_sec(res.stdout)
 
 
 def _read_hdfs_rows(cfg: dict, directory: str) -> list[list[str]]:
     command = [
         "bash",
         "-lc",
-        "hdfs dfs -cat " + shlex.quote(directory.rstrip("/") + "/*") + " 2>/dev/null || true",
+        "hdfs dfs -cat " + shlex.quote(directory.rstrip("/") + "/*"),
     ]
-    result = run_in_container(cfg, command, timeout=1800)
+    result = run_in_container(cfg, command, timeout=1800, check=False)
+    # An output directory with no part files (a query with zero rows) is fine; any other failure is not.
+    if result.returncode != 0 and "No such file" not in (result.stderr or ""):
+        raise PipelineError(
+            f"Could not read Hive output {directory} (exit={result.returncode}):\n{result.stderr}"
+        )
     rows: list[list[str]] = []
-    for line in result.stdout.splitlines():
+    for line in result.stdout.split("\n"):   # a record ends only at \n (not at \r, \x0b, \x85, ...)
         if line != "":
             rows.append(line.split(SEPARATOR))
     return rows
@@ -114,7 +131,7 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
     ]
 
     t_query_start = time.perf_counter()
-    _run_hive_all(cfg, run_id, hive_vars)
+    startup_sec = _run_hive_all(cfg, run_id, hive_vars)
     query_sec = round(time.perf_counter() - t_query_start, 3)
 
     meta_rows = _read_hdfs_rows(cfg, out_meta_dir)
@@ -125,6 +142,18 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
     malformed_count = int(meta_rows[0][1]) if meta_rows[0][1] not in ("", "NULL", "\\N") else 0
     if total_records < 1:
         raise PipelineError("Hive pipeline input contains no physical records")
+
+    # The line-numbering check Hive computes: the first malformed line number (NULL when there is none).
+    first_bad = meta_rows[0][2] if len(meta_rows[0]) > 2 else ""
+    has_first = first_bad not in ("", "NULL", "\\N")
+    if (malformed_count > 0) != has_first:
+        raise PipelineError(
+            f"Hive reports {malformed_count} malformed lines but first malformed line {first_bad!r}"
+        )
+    if has_first and not 1 <= int(first_bad) <= total_records:
+        raise PipelineError(
+            f"Hive's first malformed line {first_bad} is outside 1..{total_records}; check the line numbering"
+        )
 
     batch_count = expected_batch_count(total_records, batch_size)
     executed_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -183,6 +212,7 @@ def run(input_files: list[str], batch_size: int, run_id: str) -> dict:
         "stage_timings": {
             "stage_sec": stage_sec,
             "query_sec": query_sec,
+            **({"hive_startup_sec": startup_sec} if startup_sec is not None else {}),
             "total_seconds": round(time.perf_counter() - started, 3),
         },
     }

@@ -37,8 +37,8 @@ REQ_NO_PROTO_RE = re.compile(r'(?s)^ *([^ ]+)(?: +(.*?))? *$')
 MONTHS = {m: i for i, m in enumerate(
     ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"), start=1)}
 
-N_STAGED = 11
-(F_LINE, F_BATCH, F_MAL, F_HOST, F_DATE, F_HOUR,
+N_STAGED = 12
+(F_LINE, F_BATCH, F_MAL, F_HOST, F_TS, F_DATE, F_HOUR,
  F_METHOD, F_PATH, F_PROTO, F_STATUS, F_BYTES) = range(N_STAGED)
 
 
@@ -66,6 +66,7 @@ def parse_line(text):
     method, path, proto = parse_request(request)
     return {
         "host": host,
+        "timestamp": ts,                                            # as written, offset included
         "log_date": "%s-%02d-%s" % (year, MONTHS[mon], day),
         "log_hour": int(hour),
         "http_method": method,
@@ -111,7 +112,8 @@ def staged_line(line_no, batch_id, text):
     if rec is None:
         return "\t".join([str(line_no), str(batch_id), "1"] + [""] * (N_STAGED - 3))
     return "\t".join([
-        str(line_no), str(batch_id), "0", esc(rec["host"]), rec["log_date"], str(rec["log_hour"]),
+        str(line_no), str(batch_id), "0", esc(rec["host"]), rec["timestamp"], rec["log_date"],
+        str(rec["log_hour"]),
         esc(rec["http_method"]), esc(rec["resource_path"]), esc(rec["protocol_version"]),
         str(rec["status_code"]), str(rec["bytes_transferred"]),
     ])
@@ -157,7 +159,7 @@ def counter(group, name, amount=1):
 
 
 def staged_fields(line):
-    """Split a staged line; returns None for a malformed record, else the list of 11 fields."""
+    """Split a staged line; returns None for a malformed record, else the list of 12 fields."""
     f = line.split("\t")
     if len(f) != N_STAGED:
         sys.stderr.write("bad staged record (%d fields): %r\n" % (len(f), line[:200]))

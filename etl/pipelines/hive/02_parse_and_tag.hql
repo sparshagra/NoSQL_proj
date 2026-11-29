@@ -36,27 +36,27 @@ outer_parsed AS (
         raw_line,
         regexp_extract(
             raw_line,
-            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$',
+            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z',
             1
         ) AS host,
         regexp_extract(
             raw_line,
-            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$',
+            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z',
             4
         ) AS ts_raw,
         regexp_extract(
             raw_line,
-            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$',
+            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z',
             5
         ) AS req_raw,
         regexp_extract(
             raw_line,
-            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$',
+            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z',
             6
         ) AS status_raw,
         regexp_extract(
             raw_line,
-            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)$',
+            '(?s)^([^ ]+) ([^ ]+) ([^ ]+) \\[([0-9]{2}/(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/[0-9]{4}:[0-9]{2}:[0-9]{2}:[0-9]{2} [+-][0-9]{4})\\] "(.*)" ([0-9]{3}) ([0-9]+|-)\\z',
             7
         ) AS bytes_raw
     FROM numbered
@@ -70,11 +70,11 @@ req_split AS (
         ts_raw,
         status_raw,
         bytes_raw,
-        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 3) AS proto_with_p,
-        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 1) AS method_with_p,
-        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *$', 2) AS path_with_p,
-        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? *$', 1) AS method_no_p,
-        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? *$', 2) AS path_no_p
+        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 3) AS proto_with_p,
+        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 1) AS method_with_p,
+        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? +(HTTP/[^ ]*) *\\z', 2) AS path_with_p,
+        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? *\\z', 1) AS method_no_p,
+        regexp_extract(req_raw, '(?s)^ *([^ ]+)(?: +(.*?))? *\\z', 2) AS path_no_p
     FROM outer_parsed
 ),
 normalized AS (
@@ -83,6 +83,7 @@ normalized AS (
         batch_id,
         malformed,
         CASE WHEN malformed THEN CAST(NULL AS STRING) ELSE host END AS host,
+        CASE WHEN malformed THEN CAST(NULL AS STRING) ELSE ts_raw END AS ts,
         CASE
             WHEN malformed THEN CAST(NULL AS STRING)
             ELSE concat(
