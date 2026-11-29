@@ -11,10 +11,10 @@ python -m etl ui            # then open http://127.0.0.1:8000   (--open opens it
 Standard library only (`http.server`), so nothing extra to install. It listens on `127.0.0.1`, so only
 this computer can reach it. Stop it with Ctrl+C.
 
-On Member A's laptop (PostgreSQL on port 5433), set up the terminal first:
+With PostgreSQL on port 5432 (the default in `config.yaml`), set up the terminal first:
 
 ```powershell
-. .\handoff\demo_env.ps1
+$env:PG_USER = "etl"; $env:PG_PASSWORD = "<the PostgreSQL password>"
 docker start nosql-pg nosql-hadoop          # plus the MongoDB server for the mongo pipeline
 python -m etl ui --open
 ```

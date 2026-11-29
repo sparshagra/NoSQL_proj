@@ -14,14 +14,14 @@ Target length: about 12 minutes.
 ## Before recording (A, about 20 minutes ahead)
 
 ```powershell
-cd "C:\Users\SPARS\Desktop\IIIT B\sem5\NoSQL\project"
-. .\handoff\demo_env.ps1
+cd <path to the repository>
+$env:PG_USER = "etl"; $env:PG_PASSWORD = "<the PostgreSQL password>"
 docker start nosql-pg nosql-hadoop nosql-mongo
 docker exec nosql-hadoop hdfs dfsadmin -safemode wait
 python -m etl ui --open
 ```
 
-- Check the page header says "Results stored in PostgreSQL nosql_logs@127.0.0.1:5433".
+- Check the page header says "Results stored in PostgreSQL nosql_logs@127.0.0.1:5432".
 - The full-data benchmark runs are already stored, so the Compare section has all four engines. Say clearly that those runs were made earlier. The run during the video is live.
 - Open a second terminal with `docker exec -it nosql-pg psql -U etl -d nosql_logs`.
 - Open `docs/pipeline_flowcharts.html` in a browser tab.

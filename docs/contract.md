@@ -45,8 +45,8 @@ Jul95 always comes before Aug95 (`config.yaml → dataset.files`). Never sort fi
 ### 1.3 Encoding
 **`latin-1` (ISO-8859-1)**: every byte maps to exactly one character, so decoding never fails and never changes the line structure.
 18 lines (all inside the request text, all status 400/404) are not valid UTF-8. Their global numbers are listed in `tests/fixtures/manifest.json`.
-- Java-based engines (Pig, Hive) read Hadoop `Text` as UTF-8 and will show `U+FFFD` for those bytes. Space (0x20), quote (0x22) and the digits are never swallowed by that replacement, so **parsing and every count stay identical**. Only the text of `http_method` / `resource_path` of those 18 records differs.
-- On the full data none of those 18 resources can reach the Q2 top 20 (each has 1 or 2 requests; rank 20 has 28,852), so outputs are identical. On the small `nonutf8_cases` fixture a Java engine may show different path strings; that is expected.
+- Hive reads Hadoop `Text` as UTF-8 and will show `U+FFFD` for those bytes. Pig's loader decodes the bytes as latin-1, like MapReduce and MongoDB. Space (0x20), quote (0x22) and the digits are never swallowed by that replacement, so **parsing and every count stay identical**. Only the text of `http_method` / `resource_path` of those 18 records differs.
+- On the full data none of those 18 resources can reach the Q2 top 20 (each has 1 or 2 requests; rank 20 has 28,852), so outputs are identical. On the small `nonutf8_cases` fixture Hive may show different path strings; that is expected.
 - MapReduce with Python streaming: read `sys.stdin.buffer` (bytes), split on `b"\n"`, decode with `latin-1`.
 
 ### 1.4 Line terminator check (the shared `\r` rule)
