@@ -23,7 +23,7 @@ Interface: interfaces.md §3. A's controller uses these modules automatically; `
 - `run_stage_timings`: per-stage runtimes of a run, `(run_id, stage, seconds, position)`, primary key `(run_id, stage)`, foreign key to `run_metadata`. `position` keeps the order the stages ran in. It is written in the **same transaction** as the `run_metadata` row (from `meta["stage_timings"]`), so a run is never stored with half its metadata. Stages come from the pipeline (`copy_sec`, `q1_sec`, `q2_sec`, `q3_sec`, ...) plus two measured by the controller (`pipeline_run_sec`, `load_results_sec`). The report prints them under the run header, and prints `q1_sec`/`q2_sec`/`q3_sec` next to the matching query as its "query runtime". The report still works on a database created before this table existed (it just shows no timings); run `--init-schema` to add the table.
 
 ### Keys and constraints on `query_results`
-Decision D1 (A approved; instructor confirmation pending): every result row has `batch_id = batch_count`.
+Decision D1 (confirmed): every result row has `batch_id = batch_count`.
 
 | Query | Unique key (partial unique index) |
 |---|---|

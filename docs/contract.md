@@ -17,7 +17,7 @@ The executable version of this contract is [`etl/reference_parser.py`](../etl/re
 | 4 | Blank line = malformed; counted in `total_records` and `malformed_count`; keeps its line number and batch; a file's final `\n` does not create an extra blank record (sections 2, 3) | **Confirmed (A).** `config.yaml` `count_blank_lines: true`. The real files have no blank lines, so it has no effect on results. |
 | 5 | `error_rate` = **fraction** `error_request_count / total_request_count`, **not rounded**, stored as `DOUBLE PRECISION` (section 6.3) | **Confirmed (A).** The report displays it as a percentage rounded to 4 decimal places. |
 | 6 | Q2 tie-break `request_count DESC, resource_path ASC`, exactly the first 20 (section 6.2) | **Contract (B).** Same as A's proposal |
-| 7 | **D1**: result rows carry `batch_id = batch_count` | **Approved internally (A); instructor confirmation pending.** Implemented: A's checker enforces it (`etl/contract.py`, `strict_batch_id=True`), and `query_results.batch_id` is `NOT NULL` and part of each query's unique key. |
+| 7 | **D1**: result rows carry `batch_id = batch_count` | **Confirmed.** Implemented: A's checker enforces it (`etl/contract.py`, `strict_batch_id=True`), and `query_results.batch_id` is `NOT NULL` and part of each query's unique key. |
 | 8 | Relational database | **Confirmed (A): PostgreSQL**, driver psycopg 3. Setup and constraints: [rdbms.md](rdbms.md). |
 | 9 | Phase 1 deadline: messages.md and README say **Thu 19 Nov night**, the team allocation screenshot says **Fri 10:00** | **Discrepancy, A to confirm.** B works to Thursday. |
 | 10 | Phase 1 submission format | **Open (A asks the instructor).** |
@@ -214,7 +214,7 @@ Why no rounding: Java and Python round halfway cases differently, so rounding in
 Exactly as interfaces.md §1:
 - Every row has `query_id` (`Q1`/`Q2`/`Q3`), `pipeline`, `run_id`, `batch_id`, `executed_at` (`YYYY-MM-DDThh:mm:ssZ`, UTC, from `etl.runid.utc_now_iso()`), and only its own query's columns.
 - Types: dates `"YYYY-MM-DD"` strings, `log_hour` / counts / bytes plain `int`, `error_rate` plain `float`. Convert Java/Pig `long` and Hive types to Python `int`/`float` before returning.
-- `batch_id = batch_count` on every result row. This is **D1, approved internally by A, with instructor confirmation pending**. It is enforced by A's checker and by the database (`batch_id NOT NULL`; one row per `run_id, query_id, batch_id` and natural key). If the instructor wants per-batch results, only this meaning changes.
+- `batch_id = batch_count` on every result row. This is **D1, confirmed and matching the final report**. It is enforced by A's checker and by the database (`batch_id NOT NULL`; one row per `run_id, query_id, batch_id` and natural key). If the instructor wants per-batch results, only this meaning changes.
 - Within one run each natural key appears at most once: Q1 `(log_date, status_code)`, Q2 `resource_path`, Q3 `(log_date, log_hour)`. A second load of the same rows is refused (rdbms.md).
 - Row order does not matter; the report sorts.
 

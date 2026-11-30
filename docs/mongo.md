@@ -105,7 +105,7 @@ $match malformed:false
 - Distinct counts are never merged from per-batch results.
 - `$divide` of two integers is the same IEEE double as Python's `e / t`.
 
-**Result rows.** These follow interfaces.md §1: `pipeline = "mongo"`, `batch_id = batch_count` (decision D1: approved by the team, instructor confirmation pending), and `executed_at` in UTC ISO-8601. Values are converted to plain `int`, `float` and `str`.
+**Result rows.** These follow interfaces.md §1: `pipeline = "mongo"`, `batch_id = batch_count` (decision D1: confirmed), and `executed_at` in UTC ISO-8601. Values are converted to plain `int`, `float` and `str`.
 
 ## Configuration and environment variables
 
