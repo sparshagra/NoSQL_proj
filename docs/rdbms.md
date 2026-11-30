@@ -33,7 +33,7 @@ Decision D1 (confirmed): every result row has `batch_id = batch_count`.
 
 - **Why three partial indexes and not one composite key:** each query has a different natural key, and every row has NULLs in the other queries' columns. In PostgreSQL two NULLs never conflict, so one key over all columns would let real duplicates in.
 - **CHECK constraints** make each query's key columns NOT NULL for that query's rows (`ck_q1_key`, `ck_q2_key`, `ck_q3_key`), so a NULL cannot slip past the index. They also restrict `query_id` to `Q1`/`Q2`/`Q3` and `error_rate` to 0..1.
-- **`batch_id` is in every key.** If the instructor asks for per-batch result rows instead of D1, the keys stay correct and no schema change is needed.
+- **`batch_id` is in every key.** If per-batch result rows were wanted instead of D1, the keys stay correct and no schema change is needed.
 - **Consequence:** loading the same `run_id` twice fails with a unique violation and is rolled back. Run ids are unique per run, so this only catches mistakes.
 - **Upgrading an existing database:** `--init-schema` only creates missing objects (`IF NOT EXISTS`). It does not add the CHECK constraints to a `query_results` table created from an older version of this file. If you ran the old schema, drop and recreate the two tables first; they contain only test runs.
 
