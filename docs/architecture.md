@@ -1,6 +1,6 @@
 # Architecture
 
-Four execution choices behind one interface. **Phase 1: MapReduce + Pig** (shared Hadoop environment). **Phase 2: MongoDB + Hive.** All four are implemented. The web interface (`python -m etl ui`, [ui.md](ui.md)) and the CLI both drive the same controller. Per-engine flowcharts: [pipeline_flowcharts.html](pipeline_flowcharts.html).
+Four execution choices behind one interface. **MapReduce, Pig, MongoDB, and Hive.** All four are implemented. The web interface (`python -m etl ui`, [ui.md](ui.md)) and the CLI both drive the same controller. Visual architectural diagrams: [report/Architecture_Diagram.pdf](../report/Architecture_Diagram.pdf).
 
 ## End-to-end workflow
 
@@ -68,7 +68,7 @@ run_stage_timings(run_id, stage, seconds, position)
 
 ## Diagram for slides
 
-Use [pipeline_flowcharts.html](pipeline_flowcharts.html) (overall flow plus one chart per engine, printable), the flowchart above (paste the mermaid block into <https://mermaid.live>), or the ASCII version:
+Use the flowchart above (paste the mermaid block into <https://mermaid.live>), [report/Architecture_Diagram.pdf](../report/Architecture_Diagram.pdf), or the ASCII version:
 
 ```
 Raw .gz logs (Jul95, Aug95)

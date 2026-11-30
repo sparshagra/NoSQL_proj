@@ -197,11 +197,9 @@ Full benchmark runs across all 3,461,613 records with fixed batch sizes (100,000
 
 - **Final Comprehensive Report (PDF):** [report/NoSQL_final_report.pdf](report/NoSQL_final_report.pdf)
 - **Architecture Diagrams (PDF):** [report/Architecture_Diagram.pdf](report/Architecture_Diagram.pdf)
-- **Interactive Flowcharts:** [docs/pipeline_flowcharts.html](docs/pipeline_flowcharts.html)
 - **Detailed Component Guides:**
   - Architecture & Design Decisions: [docs/architecture.md](docs/architecture.md)
   - Parsing & Equivalence Specification: [docs/contract.md](docs/contract.md)
   - MongoDB Implementation Details: [docs/mongo.md](docs/mongo.md)
   - Relational Schema & Storage: [docs/rdbms.md](docs/rdbms.md)
   - Web UI Documentation: [docs/ui.md](docs/ui.md)
-  - Video Presentation Script: [docs/phase2_video_script.md](docs/phase2_video_script.md)
