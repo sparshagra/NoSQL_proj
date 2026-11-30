@@ -218,7 +218,7 @@ class NumberingAndFiles(unittest.TestCase):
         self.assertEqual([r["batch_id"] for r in recs], [1, 1, 1, 2, 2, 2, 3])
         out = rp.reference_output([f], 3)
         self.assertEqual((out["total_records"], out["batch_count"]), (7, 3))
-        self.assertTrue(all(r["batch_id"] == 3 for r in out["rows"]))     # decision D1 (A approved; instructor pending)
+        self.assertTrue(all(r["batch_id"] == 3 for r in out["rows"]))     # decision D1 (batch_id = batch_count)
 
 
 class Queries(unittest.TestCase):

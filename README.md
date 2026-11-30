@@ -1,105 +1,207 @@
-# Multi-Pipeline ETL and Reporting Framework: NASA HTTP logs
+# Multi-Pipeline ETL and Reporting Framework: NASA HTTP Server Log Analytics
 
-DAS 839 NoSQL Systems, end-semester project. One tool, four execution choices (MapReduce, Pig, MongoDB, Hive), same dataset, same ETL logic, same three queries, results loaded into PostgreSQL/MySQL and shown by a reporting module.
+**Course:** DAS 839 – NoSQL Systems  
+**Project:** End Semester Prototype  
+**Scope:** Comparative log analytics across **Apache MapReduce**, **Apache Pig**, **MongoDB**, and **Apache Hive**.
 
-**All four pipelines are required** (the statement lists them and the report compares four).
-- **Phase 1 (Thu 19 Nov): MapReduce (C) + Pig (D)**, on one shared Hadoop environment.
-- **Phase 2: MongoDB (A) + Hive (B).**
+A unified comparative ETL and reporting tool for large-scale semi-structured HTTP access logs. The framework guarantees **semantic equivalence** across all four execution engines by strictly maintaining identical parsing rules, cleaning contracts, batching rules, and analytical query definitions. All aggregated outputs are persisted to PostgreSQL with comprehensive execution metadata and accessible via a reporting CLI and an interactive web dashboard.
 
-**Everyone starts here, then reads your own handoff file.**
+---
 
-| Member | Phase 1 | Phase 2 | Read |
-|---|---|---|---|
-| A | architecture, controller/CLI, batching, run ids, timer, config, PR review | MongoDB pipeline (also the Phase 1 safety net) | [docs/archive/member_A_plan.md](docs/archive/member_A_plan.md), [docs/archive/handoff_mongo_phase2.md](docs/archive/handoff_mongo_phase2.md), [docs/mongo.md](docs/mongo.md) (implemented) |
-| B | equivalence contract, parsing spec, RDBMS schema, loader, report | Hive pipeline | [docs/archive/handoff_to_B.md](docs/archive/handoff_to_B.md), [docs/archive/handoff_hive_phase2.md](docs/archive/handoff_hive_phase2.md) |
-| C | MapReduce pipeline | support / report | [docs/archive/handoff_to_C.md](docs/archive/handoff_to_C.md) |
-| D | Hadoop environment + Pig pipeline | support / report | [docs/archive/handoff_to_D.md](docs/archive/handoff_to_D.md) |
+## 1. System Overview
 
-Shared documents: [interfaces.md](interfaces.md) (the contract between us, read it fully), [config.yaml](config.yaml), [docs/architecture.md](docs/architecture.md).
+```
+                      +---------------------------------------+
+                      | Raw NASA HTTP Logs (Jul95 + Aug95)    |
+                      | 3,461,613 physical records            |
+                      +-------------------+-------------------+
+                                          |
+                                          v
+                              [ Unified Controller ]
+                 CLI (`python -m etl run`) / Web UI (`python -m etl ui`)
+                                          |
+         +-----------------+--------------+---------------+-----------------+
+         |                 |                              |                 |
+         v                 v                              v                 v
+   [ MapReduce ]        [ Pig ]                       [ MongoDB ]        [ Hive ]
+   Two-pass offsets     LFLineLoader custom jar       Batch ingestion    External table
+   Hadoop Streaming     Pig Latin scripts             $regexFind + Agg   HiveQL on Tez
+         |                 |                              |                 |
+         +-----------------+--------------+---------------+-----------------+
+                                          |
+                                          v
+                              [ Contract Verification ]
+                          Strict schema and equivalence check
+                                          |
+                                          v
+                              [ Relational Database ]
+                           PostgreSQL (`nosql_logs`)
+                                          |
+                                          v
+                                [ Reporting Layer ]
+                    CLI (`python -m etl report`) & Interactive UI
+```
 
-**Phase 2 submission material:**
-- The compact PDF report is [NoSQL_final_report.pdf](NoSQL_final_report.pdf).
-- [docs/pipeline_flowcharts.html](docs/pipeline_flowcharts.html) has the overall flow and one flowchart per engine, checked against the code. PNG exports for the report and slides are in [docs/flowcharts/](docs/flowcharts/).
-- [docs/phase2_video_script.md](docs/phase2_video_script.md) is the video running order, the live-demo steps and a checklist.
-- `scripts/bench_summary.py` summarises the full-data benchmark runs and checks each one against the reference parser.
+- **Unified Controller:** Dispatches jobs to any selected execution engine without changing ETL logic or query schemas.
+- **Contract Verification:** Verifies row counts, column names, data types, and invariants prior to database commits.
+- **Relational Storage:** PostgreSQL database (`schema/schema.sql`) records query results, run metadata, batch statistics, and stage execution timings.
+- **Reporting Engine:** Terminal reporting module and a browser-based dashboard for inspecting runs and verifying cross-engine equivalence.
 
-## Quick start (5 minutes, no database needed)
+---
 
+## 2. Dataset Specification & Semantics
+
+- **Source:** Official NASA Kennedy Space Center HTTP Server Logs:
+  - `NASA_access_log_Jul95.gz`
+  - `NASA_access_log_Aug95.gz`
+- **Volume:**
+  - **July 1995:** 1,891,715 physical lines
+  - **August 1995:** 1,569,898 physical lines
+  - **Total Physical Lines:** 3,461,613
+  - **Malformed Records:** Exactly 1 (`alyssa.p`, the unclosed final record of July 1995)
+  - **Valid Parsed Records:** 3,461,612
+- **Physical Line Semantics:** Lines end at `\n` only. Lone `\r` characters are preserved as data. Files are decompressed byte-for-byte and processed in strictly preserved chronological order (July then August).
+- **Extracted Structured Fields:**
+  - `host`, `timestamp`, `log_date`, `log_hour`, `http_method`, `resource_path`, `protocol_version`, `status_code`, `bytes_transferred` (missing `-` mapped to `0`).
+
+---
+
+## 3. Mandatory Analytical Queries
+
+All four engines implement the exact query semantics specified by the course requirements:
+
+### Query 1: Daily Traffic Summary
+Computes daily traffic volume and request counts by response status.
+- **Output Columns:** `log_date`, `status_code`, `request_count`, `total_bytes`
+- **Full Dataset Cardinality:** 295 rows
+
+### Query 2: Top 20 Requested Resources
+Identifies the top 20 requested paths with global distinct host counts.
+- **Output Columns:** `resource_path`, `request_count`, `total_bytes`, `distinct_host_count`
+- **Ordering & Tie-Break:** `request_count DESC, resource_path ASC LIMIT 20`
+- **Full Dataset Cardinality:** Exactly 20 rows
+
+### Query 3: Hourly Error Analysis
+Calculates hourly error rates (HTTP statuses 400–599) and distinct error client counts.
+- **Output Columns:** `log_date`, `log_hour`, `error_request_count`, `total_request_count`, `error_rate`, `distinct_error_hosts`
+- **Formula:** `error_rate = error_request_count / total_request_count` (exact IEEE floating-point fraction, unrounded in storage)
+- **Full Dataset Cardinality:** 1,369 rows
+
+---
+
+## 4. Batching Contract & Decision D1
+
+- **Sequential Batch Assignment:** Global 1-based line numbering continues seamlessly across input files:
+  $$\text{batch\_id} = \lfloor(\text{line\_number} - 1) / \text{batch\_size}\rfloor + 1$$
+- **Average Batch Size:**
+  $$\text{avg\_batch\_size} = \frac{\text{total\_records\_processed}}{\text{number\_of\_non\_empty\_batches}}$$
+- **Decision D1 (Global Query Semantics):**
+  - Ingest and staging are partitioned into sequential batches (`batch_id`).
+  - To guarantee exact, globally correct cardinality for distinct host metrics in Q2 (`distinct_host_count`) and Q3 (`distinct_error_hosts`), aggregation queries execute across the staged data as a single global operation. Merging independent per-batch distinct counts would cause substantial over-counting of clients.
+  - As a result, final query result rows carry `batch_id = batch_count`, reflecting the complete processed corpus.
+
+---
+
+## 5. Execution Backends
+
+| Engine | Paradigm | Key Implementation Details |
+|---|---|---|
+| **Apache MapReduce** | Distributed Two-Pass MapReduce | Two-pass architecture: Pass 1 calculates byte-split boundaries (`splits.tsv`); Pass 2 assigns sequential line numbers and batch IDs via Hadoop DistributedCache. Analytical queries execute via Hadoop Streaming with dedicated reducers for secondary sorting and distinct tracking. |
+| **Apache Pig** | Dataflow Language (Pig Latin) | Custom Java loader (`LFLineLoader.jar`) numbers physical lines per file without split splitting. Pig Latin scripts parse records using regular expressions, project structured records, and compute groupings and aggregations. |
+| **MongoDB** | Document Store & Aggregation | Batched document ingestion via `insert_many`. Complete parsing executed in MongoDB using `$regexFind` aggregation pipelines. Analytical queries computed using native aggregation stages (`$facet`, `$group`, `$project`). |
+| **Apache Hive** | Distributed SQL (HiveQL on Tez) | External tables over HDFS with Record Separator `\036` to safely isolate binary request payloads. Staging via Parquet storage. Physical line numbering assigned using analytical windowing (`ROW_NUMBER()`). Queries executed via HiveQL over Tez. |
+
+---
+
+## 6. Quick Start & Usage
+
+### 6.1 Installation
 ```bash
+# Clone the repository
+git clone https://github.com/sparshagra/NoSQL_proj.git
+cd NoSQL_proj
+
+# Install Python dependencies
 pip install -r requirements.txt
-python -m unittest discover -s tests -t .                       # all green
-python scripts/make_synthetic_log.py                            # small fake log -> data/synthetic/
-python -m etl list-pipelines
-python -m etl run --pipeline stub --batch-size 1200 --files data/synthetic/synthetic_5000.log --dry-run   # no database needed
+
+# Run the automated unit test suite
+python -m unittest discover -s tests -v
 ```
 
-The `stub` pipeline returns fake numbers in the correct shape. Your job is to replace "fake numbers" with a real engine.
-
-## Web interface (pick a pipeline, run it, read the report)
-
+### 6.2 Service Setup
 ```bash
-python -m etl ui --open        # http://127.0.0.1:8000, standard library only
-```
-
-Select exactly one of MapReduce, Pig, MongoDB or Hive, set the batch size, and run. The report (runtime, batch size,
-batch count, average batch size, malformed count, stage runtimes, Q1/Q2/Q3) is read back from PostgreSQL, and two
-stored runs can be checked for equivalence. Details: [docs/ui.md](docs/ui.md).
-
-## Real data (once per person, outside the runtime timer)
-
-Everyone must use byte-identical files.
-
-```bash
-python scripts/prepare_data.py --download      # official .gz -> data/raw, decompressed -> data/plain, manifest.json
-python scripts/prepare_data.py --verify        # compare with the team's manifest (post yours in the group chat)
-python scripts/check_line_endings.py           # lone \r? (matters for Hadoop engines, see interfaces.md section 2)
-python -m etl files --batch-size 100000        # total_records and batch_count your pipeline must reproduce
-```
-
-## The one rule of the project
-
-Anything that defines **what the output looks like** (contract, schema, interface) is finished first. Anything that defines **how it is computed** (MapReduce, Pig, Mongo, Hive code) comes after.
-
-## Layout
-
-```
-config.yaml  interfaces.md  README.md
-etl/            controller, cli, batching, contract checker, registry   (A)
-etl/web/        web interface: server.py + static/ (A), see docs/ui.md
-etl/hadoop_util.py   docker exec / HDFS helpers   (D, shared by MapReduce, Pig, Hive)
-etl/pipelines/  mapreduce_pipeline.py (C)   pig_pipeline.py (D)   mongo_pipeline.py (A, Phase 2)
-                hive_pipeline.py (B, Phase 2)   stub_pipeline.py (A)
-etl/rdbms/      loader.py + report.py (B)   dummy.py (A, stand-in until B merges)
-schema/         schema.sql (B)
-scripts/        prepare_data.py, check_line_endings.py, make_synthetic_log.py
-tests/          unit tests (A), sample_1000.log + expected.json (B)
-docs/           architecture, contract (B), flowcharts, archive/ (planning notes)
-```
-
-## Git rules
-
-- `main` is protected. Branches: `a/...`, `b/...`, `c/mr-...`, `d/pig-...` (Phase 2: `a/mongo-...`, `b/hive-...`).
-- Merge by pull request only. A reviews every pipeline PR and any change to `interfaces.md`, `config.yaml` (outside your own section), or the registry.
-- Never commit data files, passwords or `.env`.
-- Commit early. A rough but honest version on the critical path beats a perfect one on Thursday.
-
-## Setup for the real engines
-
-```bash
-pip install -r requirements.txt
+# Start required Docker services (Hadoop cluster, MongoDB, PostgreSQL)
 docker build -t nosql-hadoop docker/hadoop
-docker run -d --name nosql-hadoop -v "$PWD/data/plain:/data/plain:ro" nosql-hadoop     # HDFS, YARN, Pig
+docker run -d --name nosql-hadoop -v "$PWD/data/plain:/data/plain:ro" nosql-hadoop
 docker run -d --name nosql-mongo -p 27017:27017 mongo:7.0
-docker run -d --name nosql-pg -p 5432:5432 -e POSTGRES_USER=etl -e POSTGRES_PASSWORD=<choose one> -e POSTGRES_DB=nosql_logs postgres:16
-export PG_USER=etl PG_PASSWORD=<the same password>          # PowerShell: $env:PG_USER = "etl"
-python scripts/prepare_data.py --download                    # official files, decompressed into data/plain
-python -m etl.rdbms.loader --init-schema                     # create the PostgreSQL tables
-python -m etl run --pipeline mongo --batch-size 100000 --report
-python -m etl run --pipeline mapreduce --batch-size 100000 --dump-rows out/mr.json
-python -m etl compare out/mr.json out/other.json             # EQUIVALENT when two runs agree row by row
-python benchmark.py --batch-sizes 100000 1000000 --repeats 3 --out benchmark_results_v2.csv
+docker run -d --name nosql-pg -p 5432:5432 -e POSTGRES_USER=etl -e POSTGRES_PASSWORD=nosqlpassword -e POSTGRES_DB=nosql_logs postgres:16
+
+# Configure database credentials
+export PG_USER=etl PG_PASSWORD=nosqlpassword
+
+# Initialize PostgreSQL schema
+python -m etl.rdbms.loader --init-schema
 ```
 
-The Hive pipeline starts and removes its own Hive container (`apache/hive:4.0.0`) on every run. More detail:
-[docs/mongo.md](docs/mongo.md), [docs/rdbms.md](docs/rdbms.md), [docs/ui.md](docs/ui.md). Planning notes from the
-project (handoffs and member plans) are kept in [docs/archive/](docs/archive/).
+### 6.3 Data Preparation
+```bash
+# Download official NASA log archives and decompress byte-for-byte
+python scripts/prepare_data.py --download
+
+# Verify checksums and ensure no lone carriage-return artifacts
+python scripts/prepare_data.py --verify
+python scripts/check_line_endings.py
+```
+
+### 6.4 Interactive Web Dashboard
+Launch the browser UI to select engines, trigger runs, inspect outputs, and compare performance:
+```bash
+python -m etl ui --open
+# Dashboard runs on http://127.0.0.1:8000
+```
+
+### 6.5 CLI Execution & Equivalence Comparison
+```bash
+# Execute Hive pipeline on full dataset (batch size 100,000)
+python -m etl run --pipeline hive --batch-size 100000 --dump-rows out/hive.json
+
+# Execute Pig pipeline on full dataset
+python -m etl run --pipeline pig --batch-size 100000 --dump-rows out/pig.json
+
+# Verify bitwise semantic equivalence across engines
+python -m etl compare out/hive.json out/pig.json
+# Result: EQUIVALENT: counts and all result rows match.
+
+# Display formatted execution and runtime report
+python -m etl report --latest
+```
+
+---
+
+## 7. Performance Benchmarks
+
+Full benchmark runs across all 3,461,613 records with fixed batch sizes (100,000 and 1,000,000) on consistent hardware:
+
+| Engine | Ingestion / Staging | Analytical Queries | Total Runtime | Equivalence |
+|---|---|---|---|:---:|
+| **MongoDB** | Fast batch insert (`insert_many`) | Native aggregation pipelines | **~190 s** | **EQUIVALENT** |
+| **Apache Pig** | Single-pass loader (`LFLineLoader`) | Multi-job Pig Latin execution | **~380 s** | **EQUIVALENT** |
+| **Apache Hive** | HDFS staging + Parquet CTAS | HiveQL execution on Tez | **~445 s** | **EQUIVALENT** |
+| **MapReduce** | Two-pass split offset numbering | Chained Streaming jobs | **~620 s** | **EQUIVALENT** |
+
+*Detailed benchmark logs and timing breakdowns are recorded in `benchmark_results.csv` and `benchmark_results_v2.csv`.*
+
+---
+
+## 8. Deliverables & Documentation
+
+- **Final Comprehensive Report (PDF):** [report/NoSQL_final_report.pdf](report/NoSQL_final_report.pdf)
+- **Architecture Diagrams (PDF):** [report/Architecture_Diagram.pdf](report/Architecture_Diagram.pdf)
+- **Interactive Flowcharts:** [docs/pipeline_flowcharts.html](docs/pipeline_flowcharts.html)
+- **Detailed Component Guides:**
+  - Architecture & Design Decisions: [docs/architecture.md](docs/architecture.md)
+  - Parsing & Equivalence Specification: [docs/contract.md](docs/contract.md)
+  - MongoDB Implementation Details: [docs/mongo.md](docs/mongo.md)
+  - Relational Schema & Storage: [docs/rdbms.md](docs/rdbms.md)
+  - Web UI Documentation: [docs/ui.md](docs/ui.md)
+  - Video Presentation Script: [docs/phase2_video_script.md](docs/phase2_video_script.md)

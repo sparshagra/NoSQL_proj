@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS query_results (
     query_id             VARCHAR(2)       NOT NULL,  -- 'Q1' | 'Q2' | 'Q3'
     pipeline             VARCHAR(32)      NOT NULL,  -- mapreduce | pig | mongo | hive | stub
     run_id               VARCHAR(48)      NOT NULL,  -- etl.runid format, max 48 chars
-    batch_id             INTEGER          NOT NULL,  -- decision D1: = batch_count (A approved; instructor pending)
+    batch_id             INTEGER          NOT NULL,  -- decision D1: = batch_count (queries run globally to preserve exact distinct counts)
     executed_at          TIMESTAMP        NOT NULL,  -- UTC, time the query finished
 
     -- Q1 Daily Traffic Summary: log_date, status_code, request_count, total_bytes
