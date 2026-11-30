@@ -71,7 +71,7 @@ Rules:
 - Row order in `rows` carries no meaning. The reporter sorts by B's tie-break rules.
 - Types, `error_rate` rounding, Q2 ordering and tie-breaks are defined by B's equivalence contract, not here.
 
-### Decision D1 — what `batch_id` means on a result row (needs team + instructor OK)
+### Decision D1 — what `batch_id` means on a result row
 
 The statement requires the stored result to include a batch identifier, and it requires Q2/Q3 distinct counts to be correct. Distinct counts cannot be merged from per-batch partials. So:
 
@@ -80,7 +80,7 @@ The statement requires the stored result to include a batch identifier, and it r
 - Every **result row** gets `batch_id = batch_count` (the id of the last batch, i.e. "results cumulative through batch N").
 - Per-batch information lives in `run_metadata` (`batch_size`, `batch_count`, `avg_batch_size`).
 
-If the instructor wants per-batch result sets instead, only the pipelines' query step and the `batch_id` meaning change; the interface shape stays the same.
+If per-batch result sets were wanted instead, only the pipelines' query step and the `batch_id` meaning would change; the interface shape stays the same.
 
 ### Pipeline obligations
 
